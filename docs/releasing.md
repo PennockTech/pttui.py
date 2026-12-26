@@ -46,6 +46,7 @@ bump:
 uv sync --locked
 task check
 task test-all             # every supported Python
+task compare-terminals    # after a wcwidth bump: did any width change?
 ```
 
 ## Tagging

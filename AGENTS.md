@@ -15,6 +15,8 @@ uv run ty check
 uv run coverage run -m pytest && uv run coverage report    # under 100% fails
 ```
 
+A change to what a control function or a character does is also compared with
+real terminals: `task compare-terminals`.
 
 ## Rules that must hold
 
@@ -45,7 +47,7 @@ uv run coverage run -m pytest && uv run coverage report    # under 100% fails
 | `_grid.py` | the cells, and moving them cheaply |
 | `_width.py` | how many cells a character takes, and which are dropped |
 | `_style.py`, `_keys.py` | SGR; keys and pastes |
-| `tests/screens.py` | output and the screen it should give |
+| `tests/screens.py` | output and the screen it should give, also shown to real terminals |
 
 ## Conventions
 

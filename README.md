@@ -61,7 +61,8 @@ characters.
 What programs commonly send to `xterm-256color`: cursor movement, erasing,
 inserting and deleting, scrolling margins, tabs, colours and styles, the
 alternate screen, DEC line drawing, titles, and wide and combining characters.
-Not yet supported: the mouse, scrollback, hyperlinks, left and
+[docs/differences.md](docs/differences.md) lists where it differs from real
+terminals.  Not yet supported: the mouse, scrollback, hyperlinks, left and
 right margins, and rewrapping on a resize.
 
 ## Develop

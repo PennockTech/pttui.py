@@ -54,6 +54,11 @@ tasks:
     cmds:
       - uv run tox run-parallel {{.CLI_ARGS}}
 
+  compare-terminals:
+    desc: Compare the engine with xterm, VTE and tmux (needs them and Xvfb)
+    cmds:
+      - uv run scripts/compare_terminals.py {{.CLI_ARGS}}
+
   check:
     desc: Run all checks (lint + typecheck + tests with coverage)
     cmds:
