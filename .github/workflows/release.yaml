@@ -1,0 +1,156 @@
+# This workflow MUST be audited with zizmor.
+# This workflow SHOULD be using pinned action refs.
+# (I use 'pinact' but that's an implementation detail.)
+
+# Dev note: copied liberally from zizmor's release workflow, as "probably current best practice".
+# We can simplify the PyPI step though as we're pure Python with no compilation steps needed.
+#
+# And for the uv setup/invocations, refer to <https://docs.astral.sh/uv/guides/integration/github/>
+
+name: Release PyPI pttui
+
+on:
+  push:
+    tags:
+      # Only the forms we release: a restricted subset of SemVer, without build tags.
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+-rc[0-9]+"
+  workflow_dispatch:
+    inputs:
+      tag:
+        # The tag should still exist, but use this if some transient error means that
+        # we failed to start, or complete.
+        #
+        # If we did start and it was just a failure to upload, you should consider
+        # re-running from the failed jobs in the existing action run, instead
+        # of a new run.
+        description: "The tag to release (e.g., v1.0.0)"
+        required: true
+
+permissions: {}
+
+# We don't want to interrupt an existing flow, and we do (or should!) have a
+# tag protection ruleset preventing updates/deletions/force-pushes for v*
+#
+# But if something goes wrong where I want to manually create a release, we do
+# have workflow_dispatch.  For that, we don't cancel and we don't guard on a
+# release existing.  My assumption is that the draft release will have been created
+# but a transient error blocked the release (PyPI service outage or somesuch).
+#
+# The group is the tag, not the ref, so that a manual run started from main
+# still waits for the tag's own run instead of racing it.
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+
+  plan-release:
+    name: Plan release
+
+    runs-on: ubuntu-slim
+
+    permissions: {}
+
+    outputs:
+      release-tag: ${{ steps.determine-tag.outputs.RELEASE_TAG }}
+
+    steps:
+      - name: Determine release tag
+        id: determine-tag
+        run: echo "RELEASE_TAG=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+
+  draft-release:
+    needs: plan-release
+    name: Draft GitHub release for ${{ needs.plan-release.outputs.release-tag }}
+
+    runs-on: ubuntu-slim
+
+    permissions:
+      contents: write # to create the release
+
+    steps:
+      - name: Create draft release
+        run: |
+          set -e  # no 'u' (even though PRERELEASE_FLAG should always exist, just usually be empty)
+          # A second run for a tag finds the first run's draft.  Look before
+          # creating: `gh release create` does not check for a draft of the
+          # same tag.  List rather than view, so that "there is none" and
+          # "could not ask" differ; the latter aborts here.
+          releases="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,createdAt,isDraft,isPrerelease,isImmutable)"
+          existing="$(jq -c --arg tag "${RELEASE_TAG}" 'map(select(.tagName == $tag))' <<<"$releases")"
+          if [ "$existing" = "[]" ]; then
+            # NOTE: No quotes around PRERELEASE_FLAG so that it expands to either `--prerelease` or an empty string,
+            # rather than an empty argument.
+            gh release create --repo "$GITHUB_REPOSITORY" --draft --verify-tag ${PRERELEASE_FLAG} "${RELEASE_TAG}" --title "${RELEASE_TAG}"
+          elif jq -en --argjson found "$existing" '$found | all(.isDraft)' >/dev/null; then
+            echo "Using the existing draft release: ${existing}"
+          else
+            echo "::error::${RELEASE_TAG} is already released, not a draft: ${existing}"
+            exit 1
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.plan-release.outputs.release-tag }}
+          PRERELEASE_FLAG: ${{ contains(needs.plan-release.outputs.release-tag, '-rc') && '--prerelease' || '' }}
+
+
+  build:
+    needs: plan-release
+    name: Build release assets
+
+    permissions:
+      contents: read  # to clone repo
+
+    uses: $/.github/workflows/release-build.yaml
+    with:
+      release-tag: ${{ needs.plan-release.outputs.release-tag }}
+
+
+  pypi-publish:
+    name: Publish to PyPI for ${{ needs.plan-release.outputs.release-tag }} 🐍
+    needs: [plan-release, draft-release, build]
+
+    permissions:
+      id-token: write # for Trusted Publishing, and to sign the PyPI attestations
+      # The PyPI attestations are independent of GitHub attestations, which we don't currently need.
+
+    runs-on: ubuntu-slim
+    environment: pypi
+
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # Newer than the other workflows use: attest-action runs under this uv,
+          # and 0.10.12 rejects that action's lock file.
+          version: "0.14.0"
+          require-checksums: true
+          # setup-uv 10.4.2 does not know the checksum of uv 0.14.0, so we give it.
+          # To get one for another version, verify GitHub's attestation of the archive, then hash it:
+          #     gh release download 0.14.0 -R astral-sh/uv -p 'uv-x86_64-unknown-linux-gnu.tar.gz'
+          #     gh attestation verify uv-x86_64-unknown-linux-gnu.tar.gz -R astral-sh/uv --signer-workflow astral-sh/uv/.github/workflows/release.yml
+          #     sha256sum uv-x86_64-unknown-linux-gnu.tar.gz
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"
+          # For a release workflow, we disable the cache, to avoid propagating a poisoned cache.
+          enable-cache: false
+
+      # Writes a .publish.attestation file beside each file in dist/, where
+      # `uv publish` finds and uploads them.
+      - name: Generate PyPI PEP 740 attestations
+        uses: astral-sh/attest-action@feb3cb0c981e24ce823147a4d0027be06c8276d5 # v0.0.8
+
+# pinact can't handle @release/v1 so let's use 'uv publish' instead.
+#     - name: Publish package distributions to PyPI
+#       uses: pypa/gh-action-pypi-publish@release/v1
+
+      - name: Publish to PyPI 🐍
+        run: uv publish --trusted-publishing=always
