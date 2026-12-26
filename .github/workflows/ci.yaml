@@ -1,0 +1,63 @@
+# This workflow MUST be audited with zizmor.
+# This workflow SHOULD be using pinned action refs.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:  # let someone trigger the CI on their branch without a PR
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  test:
+    name: Test
+
+    # Not ubuntu-slim: tox runs one environment per CPU, and slim has only one.
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.10.12"
+          enable-cache: true  # not a release workflow, caching is fine
+
+      - name: Install the project
+        run: uv sync --locked --dev
+
+      # Run the tests before the lint and type-check, so that we at least can
+      # see useful results before going and fixing nits.
+
+      - name: Test across Python versions
+        run: uv run tox run-parallel -x env_run_base.parallel_show_output=true
+
+      # Again on one Python, for the coverage: anything under 100% fails.
+      - name: Coverage
+        run: |
+          set -eu
+          uv run coverage run -m pytest
+          uv run coverage report
+
+      - name: Lint
+        run: |
+          set -eu
+          uv run ruff check
+          uv run ruff format --check
+
+      - name: Type-check
+        run: uv run ty check

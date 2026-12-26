@@ -1,0 +1,86 @@
+[project]
+name = "pttui"
+version = "0.1.0.dev0"
+description = "Terminal state engine: a hostile program's output goes in, a bounded screen comes out"
+readme = "README.md"
+license = "ISC"
+license-files = ["LICENSE"]
+authors = [
+  { name="Phil Pennock", email="python-pkgs@pennock-tech.com" },
+]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Topic :: Terminals :: Terminal Emulators/X Terminals",
+  "Typing :: Typed",
+]
+keywords = [
+  "terminal", "emulator", "tui", "vt100", "xterm",
+]
+
+requires-python = ">=3.12"
+
+dependencies = [
+  "wcwidth>=0.2.13",
+]
+
+[project.urls]
+repository = "https://github.com/PennockTech/pttui.py"
+issues = "https://github.com/PennockTech/pttui.py/issues"
+
+[build-system]
+requires=["uv_build>=0.10.0,<0.12"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+  "ruff",
+  "ty",
+
+  "pytest",
+  "hypothesis",
+  "coverage>=7.10",
+  "tox",
+  "tox-uv",
+]
+
+[tool.uv.build-backend]
+module-root = "src"
+
+[tool.ruff]
+target-version = "py312"
+src = ["src"]
+
+[tool.ruff.lint]
+# Named rather than inherited, so that the rules we check change only when we
+# decide they do.
+select = ["E4", "E7", "E9", "F", "I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["pttui"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 100
+
+[tool.tox]
+requires = ["tox-uv>=1.25"]
+env_list = ["py312", "py313", "py314", "py315"]
+
+[tool.tox.env_run_base]
+deps = ["pytest", "hypothesis"]
+commands = [["pytest", { replace = "posargs", default = ["tests/"], extend = true }]]
+
+[tool.ty.src]
+include = ["src/", "tests/"]
+
+[tool.uv]
+# Dependabot's cooldown in .github/dependabot.yml must be at least as long.
+exclude-newer = "3 days"
